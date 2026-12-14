@@ -41,3 +41,6 @@ __pycache__/
 # ---- CAN captures: can contain the VIN and other identifying data
 captures/
 *.candump.log
+
+# ---- OEM CAN databases: proprietary, keep local
+*.dbc
