@@ -1,0 +1,12 @@
+* text=auto
+
+# Fab outputs: keep byte-for-byte what was uploaded to JLCPCB
+hardware/fab/**  -text
+*.gbr    -text
+*.gbrjob -text
+*.drl    -text
+
+*.zip  binary
+*.pdf  binary
+*.png  binary
+*.jpg  binary

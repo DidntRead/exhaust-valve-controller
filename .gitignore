@@ -1,0 +1,42 @@
+# ---- KiCad: local state, locks, caches, history
+*.kicad_prl
+*.lck
+fp-info-cache
+*-backups/
+_autosave-*
+\#auto_saved_files\#
+*.bak
+.history/
+KiCad/
+
+# ---- Local backups and intermediate files
+backups/
+hardware/routing/
+*.ses
+*.dsn
+*.stackdump
+
+# ---- Tool configs
+.claude/
+.konnect/
+.vscode/
+.idea/
+
+# ---- Firmware builds (PlatformIO / ESP-IDF)
+.pio/
+build/
+managed_components/
+compile_commands.json
+dependencies.lock
+firmware/**/sdkconfig
+firmware/**/sdkconfig.*
+!firmware/**/sdkconfig.defaults
+
+# ---- Python
+__pycache__/
+*.pyc
+.venv/
+
+# ---- CAN captures: can contain the VIN and other identifying data
+captures/
+*.candump.log
