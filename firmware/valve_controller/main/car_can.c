@@ -31,6 +31,8 @@ static uint32_t s_drive_id = CAR_SIGNAL_TODO;
 static bool s_drive_ext;
 static uint32_t s_rpm_id = CAR_SIGNAL_TODO;
 static bool s_rpm_ext;
+static uint32_t s_flag_id = CAR_SIGNAL_TODO;
+static bool s_flag_ext;
 static QueueHandle_t s_rxq;
 static volatile uint32_t s_frames;
 
@@ -40,8 +42,10 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static bool s_running;
 static drive_mode_t s_drive = DRIVE_UNKNOWN;
 static int64_t s_drive_us;
-static uint16_t s_rpm = RPM_UNKNOWN;
+static uint16_t s_rpm = RPM_UNKNOWN;     // RPM_UNKNOWN also when the car reported an error value
 static int64_t s_rpm_us;
+static bool s_flag;
+static int64_t s_flag_us;
 static int64_t s_last_frame_us;
 
 static bool IRAM_ATTR on_rx_done(twai_node_handle_t node, const twai_rx_done_event_data_t *edata, void *user_ctx)
@@ -60,7 +64,8 @@ static bool IRAM_ATTR on_rx_done(twai_node_handle_t node, const twai_rx_done_eve
     f.id = frame.header.id;
     f.ext = frame.header.ide;
     f.dlc = frame.header.dlc > 8u ? 8u : (uint8_t)frame.header.dlc;
-    bool wanted = (f.id == s_drive_id && f.ext == s_drive_ext) || (f.id == s_rpm_id && f.ext == s_rpm_ext);
+    bool wanted = (f.id == s_drive_id && f.ext == s_drive_ext) || (f.id == s_rpm_id && f.ext == s_rpm_ext) ||
+                  (f.id == s_flag_id && f.ext == s_flag_ext);
     if (frame.header.rtr || !wanted) {
         return false;
     }
@@ -112,12 +117,26 @@ static void decode(const rx_frame_t *f, int64_t now)
         s_drive_us = now;
         taskEXIT_CRITICAL(&s_mux);
     }
+    const car_mode_flag_t *mf = &g_car->mode_flag;
+    if (car_signal_defined(s_flag_id) && f->id == s_flag_id && f->ext == s_flag_ext && mf->bit.byte < f->dlc) {
+        bool set = (f->data[mf->bit.byte] & mf->bit.mask) != 0;
+        taskENTER_CRITICAL(&s_mux);
+        s_flag = set;
+        s_flag_us = now;
+        taskEXIT_CRITICAL(&s_mux);
+    }
     const car_num_signal_t *r = &g_car->rpm;
     uint32_t raw;
     if (car_signal_defined(r->id) && f->id == r->id && f->ext == r->ext &&
         extract_bits(f->data, f->dlc, r->start_bit, r->length, r->big_endian, &raw)) {
         float rpm = (float)raw * r->scale + r->offset;
         uint16_t v = rpm < 0.0f ? 0u : rpm > 65534.0f ? 65534u : (uint16_t)rpm;
+        bool error = (r->has_error_raw && raw == r->error_raw) ||
+                     (r->invalid_bit.mask != 0 && r->invalid_bit.byte < f->dlc &&
+                      (f->data[r->invalid_bit.byte] & r->invalid_bit.mask) != 0);
+        if (error) {
+            v = RPM_UNKNOWN;   // the car says the value is not valid: don't act on it
+        }
         taskENTER_CRITICAL(&s_mux);
         s_rpm = v;
         s_rpm_us = now;
@@ -160,6 +179,9 @@ void car_can_start(void)
     s_drive_ext = g_car->drive_mode.ext;
     s_rpm_id = g_car->rpm.id;
     s_rpm_ext = g_car->rpm.ext;
+    // A car that leaves mode_flag out has id 0 and mask 0: treat a zero mask as "not used".
+    s_flag_id = g_car->mode_flag.bit.mask != 0 ? g_car->mode_flag.id : CAR_SIGNAL_TODO;
+    s_flag_ext = g_car->mode_flag.ext;
     if (s_rxq == NULL) {
         s_rxq = xQueueCreate(RX_QUEUE_LEN, sizeof(rx_frame_t));
         configASSERT(s_rxq != NULL);
@@ -216,21 +238,38 @@ void car_can_get(car_status_t *out)
 {
     int64_t now = esp_timer_get_time();
     const int64_t timeout_us = (int64_t)CONFIG_EVC_CAN_TIMEOUT_MS * 1000;
+    int64_t drive_timeout_us = timeout_us;
+    int64_t rpm_timeout_us = timeout_us;
+    if (g_car != NULL && g_car->drive_mode.timeout_ms != 0) {
+        drive_timeout_us = (int64_t)g_car->drive_mode.timeout_ms * 1000;
+    }
+    if (g_car != NULL && g_car->rpm.timeout_ms != 0) {
+        rpm_timeout_us = (int64_t)g_car->rpm.timeout_ms * 1000;
+    }
     taskENTER_CRITICAL(&s_mux);
     drive_mode_t drive = s_drive;
     int64_t drive_us = s_drive_us;
     uint16_t rpm = s_rpm;
     int64_t rpm_us = s_rpm_us;
+    bool flag = s_flag;
+    int64_t flag_us = s_flag_us;
     int64_t last = s_last_frame_us;
     taskEXIT_CRITICAL(&s_mux);
+
+    // The mode flag, while fresh and set, overrides the Drive Select value.
+    if (s_running && flag && flag_us != 0 && now - flag_us < timeout_us) {
+        drive = g_car->mode_flag.mode;
+        drive_us = flag_us;
+        drive_timeout_us = timeout_us;
+    }
 
     memset(out, 0, sizeof *out);
     out->running = s_running;
     out->frames = s_frames;
     out->last_frame_us = last;
     out->bus_alive = s_running && last != 0 && now - last < 1000000;
-    out->drive_valid = s_running && drive_us != 0 && now - drive_us < timeout_us && drive != DRIVE_UNKNOWN;
+    out->drive_valid = s_running && drive_us != 0 && now - drive_us < drive_timeout_us && drive != DRIVE_UNKNOWN;
     out->drive_mode = out->drive_valid ? drive : DRIVE_UNKNOWN;
-    out->rpm_valid = s_running && rpm_us != 0 && now - rpm_us < timeout_us;
+    out->rpm_valid = s_running && rpm_us != 0 && now - rpm_us < rpm_timeout_us && rpm != RPM_UNKNOWN;
     out->rpm = out->rpm_valid ? rpm : RPM_UNKNOWN;
 }

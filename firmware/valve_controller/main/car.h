@@ -7,6 +7,8 @@
 //    find_signal.py prints them.
 //  - RPM: find the value that tracks the revs and describe it the DBC way (start bit, length, byte order,
 //    scale, offset). Definitions from an existing DBC file can be copied as they are.
+//  - A DBC signal "start|len@1" (Intel) of 8 bits or fewer within one byte is byte = start / 8 and
+//    mask = ((1 << len) - 1) << (start % 8).
 #pragma once
 
 #include <stdbool.h>
@@ -29,7 +31,13 @@ typedef struct {
     uint8_t mask;                     // bits of that byte that hold the signal
     const car_enum_value_t *values;   // value -> mode; unlisted values count as unknown
     size_t value_count;
+    uint16_t timeout_ms;              // stale after this long; 0 = CONFIG_EVC_CAN_TIMEOUT_MS. Set above the cycle time
 } car_enum_signal_t;
+
+typedef struct {
+    uint8_t byte;
+    uint8_t mask;                     // 0 = not used
+} car_bit_t;
 
 typedef struct {
     uint32_t id;                      // CAN ID, or CAR_SIGNAL_TODO
@@ -39,12 +47,26 @@ typedef struct {
     bool big_endian;                  // true = Motorola (DBC "@0"), false = Intel (DBC "@1")
     float scale;                      // physical = raw * scale + offset
     float offset;
+    uint16_t timeout_ms;              // stale after this long; 0 = CONFIG_EVC_CAN_TIMEOUT_MS. Set above the cycle time
+    bool has_error_raw;
+    uint32_t error_raw;               // raw value that means "error" (DBC VAL_ "Fehler"/"Error"), if has_error_raw
+    car_bit_t invalid_bit;            // same frame: set = substitute/init/error value (VAG "QBit"); mask 0 = none
 } car_num_signal_t;
+
+// Optional: a flag that, when set, overrides the Drive Select value with one mode (for modes the main
+// signal does not report).
+typedef struct {
+    uint32_t id;                      // CAN ID
+    bool ext;
+    car_bit_t bit;                    // mask 0 (left out) = not used
+    drive_mode_t mode;
+} car_mode_flag_t;
 
 typedef struct {
     const char *name;
     uint32_t bitrate;                 // bit/s of the bus at the J2 tap
     car_enum_signal_t drive_mode;     // required for Auto mode
+    car_mode_flag_t mode_flag;        // optional, overrides drive_mode while set
     car_num_signal_t rpm;             // required for Auto mode (engine RPM)
 } car_def_t;
 
