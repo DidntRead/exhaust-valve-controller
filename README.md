@@ -82,11 +82,11 @@ DRC: 0 errors and 0 unconnected items. The remaining warnings are silkscreen ove
 ## Firmware
 
 - [`firmware/can_sniffer`](firmware/can_sniffer/README.md): listen-only CAN sniffer that keeps the valves off. It outputs a candump log, or SLCAN for PC tools. Use it to find the drive select message.
-- [`firmware/valve_controller`](firmware/valve_controller/README.md): the valve control firmware. Auto mode from Drive Select and RPM over CAN (listen-only), manual Open/Closed from the cabin button, BLE control with passkey pairing, a valve self-test at every wake-up, and deep sleep with the ignition off. Compiles, but is not yet tested on hardware, and the Audi CAN signals still have to be found with the sniffer.
+- [`firmware/valve_controller`](firmware/valve_controller/README.md): the valve control firmware. Auto mode from Drive Select and RPM over CAN (listen-only), manual Open/Closed from the cabin button, BLE control with passkey pairing, a valve self-test at every wake-up, and deep sleep with the ignition off. Compiles, but is not yet tested on hardware. The Audi CAN signals come from an MLB DBC file and still need to be confirmed on the car with the sniffer.
 
 ## Finding the drive select CAN message
 
-No public source documents the drive select message for this car, so it has to be found on the car itself. With the sniffer flashed:
+The valve firmware's Audi signals come from an Audi MLB DBC file (see [the firmware README](firmware/valve_controller/README.md#audi-a6-c7)). The first step is to check that they reach the J2 tap: with the sniffer on J2 and the engine running, type `only 5F8 105 107`. If Drive Select doesn't show up there, find it on the car itself. With the sniffer flashed:
 
 ```sh
 pip install pyserial

@@ -2,7 +2,7 @@
 
 ESP-IDF firmware that drives the two exhaust valves. It follows the car's Drive Select mode and engine RPM from the CAN bus, and can be controlled with the cabin valve button and over BLE. It only listens on CAN and never transmits.
 
-Status: compiles; **not yet tested on hardware**. The Audi CAN signals are not decoded yet (see [Car definitions](#car-definitions)), so until they are, Auto mode holds the park position. The button and BLE work regardless.
+Status: compiles; **not yet tested on hardware**. The Audi CAN signals come from an Audi MLB DBC file, but it isn't confirmed yet that they reach the J2 tap; see [Audi A6 C7](#audi-a6-c7). Whenever Drive Select or RPM is missing, Auto mode holds the park position. The button and BLE work regardless.
 
 ## Build and flash
 
@@ -55,7 +55,7 @@ With neither, the build uses **111111**. It still builds, but warns during the b
 | Comfort | never open |
 | Auto | open 3000, close 2500 |
 | Dynamic | always open |
-| Individual | open 2500, close 2000 |
+| Individual | open 2500, close 2000 (not used on the A6 C7, see [Audi A6 C7](#audi-a6-c7)) |
 | Efficiency | never open |
 
 Change them over BLE or with the `map` command. They are saved in flash.
@@ -150,8 +150,34 @@ Open the serial monitor and type `help`. The main commands are `status`, `mode a
 
 ## Car definitions
 
-Each car is one file in `main/cars/`. It gives the bus bitrate and two signals:
-- **Drive Select:** CAN ID, byte, bit mask, and the value for each mode. Values are `data[byte] & mask` exactly as `tools/find_signal.py` prints them, so its output can be copied in directly.
-- **Engine RPM:** described the DBC way (start bit, length, byte order, scale, offset), so a line from an existing DBC file can be copied over.
+Each car is one file in `main/cars/`. It gives the bus bitrate and these signals:
+- **Drive Select:** CAN ID, byte, bit mask, the value for each mode, and optionally a timeout for slow messages. Values are `data[byte] & mask` exactly as `tools/find_signal.py` prints them, so its output can be copied in directly. For a DBC signal `start|len@1` that fits in one byte: byte = start / 8, mask = ((1 << len) − 1) << (start % 8).
+- **Mode flag (optional):** one bit that, while set, overrides the Drive Select value with one mode. Use it for a mode the main signal doesn't report.
+- **Engine RPM:** described the DBC way (start bit, length, byte order, scale, offset), so a line from an existing DBC file can be copied over. Optionally add the raw error value and a quality bit (VAG "QBit"). Either one makes the RPM unknown instead of a bogus number.
 
-`main/cars/audi_a6_c7.c` explains the format with an example. To add a car, add a file, add its `extern` in `car.h`, add a Kconfig choice, and select it in `car.c`.
+To add a car, add a file, add its `extern` in `car.h`, add a Kconfig choice, and select it in `car.c`.
+
+### Audi A6 C7
+
+The signals are from an Audi MLB DBC for the powertrain CAN (B8 / Q5 / D4 / C7). The valves follow Drive Select's **Engine sound** setting, as reported by the interior sound actuator:
+
+| Use | Message | Signal | Decoding |
+|---|---|---|---|
+| Engine sound | `SAK_01` 0x5F8, 1 s | `SAK_Charisma_FahrPr` | byte 2 & 0x07: 1 Comfort, 2 Auto, 3 Dynamic (numbering assumed, see below). Valid for 2.5 s |
+| Efficiency | `Motor_04` 0x107, 20 ms | `MO_Effizienzmodus` | byte 4 & 0x10 set = Efficiency, overrides the sound setting |
+| RPM | `Motor_03` 0x105, 10–20 ms | `MO_Drehzahl_01` | bytes 2–3 little-endian × 0.25. 0xFFFF = error; `MO_QBit_Drehzahl_01` (byte 1 & 0x80) = substitute value |
+
+"Charisma" is VAG's internal name for Drive Select.
+
+**Individual:** the sound actuator reports the Engine sound chosen in Individual (Comfort, Auto or Dynamic), so the valves follow that, and the Individual line of the RPM map isn't used on this car.
+
+**Requires the sound actuator.** Only cars that offer Engine sound in Drive Select have one. Without it, 0x5F8 never appears and Auto holds the park position. The DBC gives program numbers 1/2/3 = Comfort/Auto/Dynamic for the engine, gearbox and dampers, but not for the sound actuator, so the same numbering is assumed.
+
+**Still to check on the car:** these are powertrain CAN messages, and the gateway may not forward them to the bus at the J2 tap. With the sniffer on J2 and the engine running, type `only 5F8 105 107`:
+- All three should appear, and 105's bytes 2–3 should follow the revs.
+- Then switch Engine sound through Comfort, Auto and Dynamic in Individual, and check that 5F8's byte 2 reads 1, 2, 3.
+
+**Alternatives:**
+- RPM: `Motor_12` (0xA8) carries the same signal at start bit 48.
+- Drive Select: the engine's own program, `Motor_05` (0x30E) `MO_Charisma_FahrPr`, byte 5 & 0x07. With that one, Individual follows the Engine setting instead of Engine sound.
+- If neither shows up, find Drive Select with `tools/find_signal.py` as described in the root README.
