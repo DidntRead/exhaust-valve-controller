@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "EVC_Lib") (type "KiCad") (uri "${KIPRJMOD}/exhaust_valve_controller.kicad_sym") (options "") (descr ""))
+)
