@@ -10,6 +10,7 @@ An ESP32-S3 board that drives two 12 V electric exhaust Y-pipe valves on an Audi
 hardware/                  KiCad 10 project (schematic, PCB, project symbol and footprint libraries)
   fab/jlcpcb/              Gerbers, drill files, BOM and CPL used for the JLCPCB order
 firmware/
+  valve_controller/        valve control firmware: CAN, BLE, button (ESP-IDF, PlatformIO)
   can_sniffer/             listen-only CAN sniffer firmware (ESP-IDF, PlatformIO)
 tools/
   capture.py               save the sniffer output to a log, with typed MARKs
@@ -67,7 +68,7 @@ To open the board, open `hardware/exhaust_valve_controller.kicad_pro` in KiCad 1
 | 47 | status LED D12 | 48 | button LED |
 | 0 | BOOT button | 19 / 20 | USB D− / D+ |
 
-The firmware uses the same map; it's in [`firmware/can_sniffer/main/board.h`](firmware/can_sniffer/main/board.h).
+Both firmwares use the same map, in `main/board.h` ([valve controller](firmware/valve_controller/main/board.h), [sniffer](firmware/can_sniffer/main/board.h)).
 
 ## Manufacturing
 
@@ -81,7 +82,7 @@ DRC: 0 errors and 0 unconnected items. The remaining warnings are silkscreen ove
 ## Firmware
 
 - [`firmware/can_sniffer`](firmware/can_sniffer/README.md): listen-only CAN sniffer that keeps the valves off. It outputs a candump log, or SLCAN for PC tools. Use it to find the drive select message.
-- Valve control firmware (CAN + BLE): to do.
+- [`firmware/valve_controller`](firmware/valve_controller/README.md): the valve control firmware. Auto mode from Drive Select and RPM over CAN (listen-only), manual Open/Closed from the cabin button, BLE control with passkey pairing, a valve self-test at every wake-up, and deep sleep with the ignition off. Compiles, but is not yet tested on hardware, and the Audi CAN signals still have to be found with the sniffer.
 
 ## Finding the drive select CAN message
 
@@ -97,4 +98,4 @@ See [`firmware/can_sniffer/README.md`](firmware/can_sniffer/README.md#finding-th
 
 ## Safety
 
-This is a hobby project that connects to a car's CAN bus and wiring. The sniffer firmware never transmits on the bus. Any firmware that drives the valves should fail safe and keep the valves in a defined position if CAN or power is lost. Use at your own risk.
+This is a hobby project that connects to a car's CAN bus and wiring. Neither firmware ever transmits on the bus. The valve controller parks the valves (closed by default) when the ignition goes off, and in Auto mode it holds that position whenever Drive Select or RPM is missing from CAN. Use at your own risk.
