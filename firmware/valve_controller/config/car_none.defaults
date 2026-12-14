@@ -1,0 +1,2 @@
+# No car: button and BLE only, CAN transceiver kept in standby.
+CONFIG_EVC_CAR_NONE=y

@@ -1,0 +1,2 @@
+# 2-wire reversing motor valves on VALVEx_A / VALVEx_B, stopped on stall current.
+CONFIG_EVC_VALVE_MOTOR=y

@@ -1,0 +1,154 @@
+menu "Exhaust valve controller"
+
+    choice EVC_CAR
+        prompt "Car"
+        default EVC_CAR_AUDI_A6_C7
+        help
+            Selects the CAN message definitions (main/cars/). "None" runs without CAN: the valves follow
+            the button and BLE only, and Auto mode holds the park position.
+
+        config EVC_CAR_AUDI_A6_C7
+            bool "Audi A6 C7 (4G)"
+        config EVC_CAR_NONE
+            bool "None (bench: button and BLE only, CAN off)"
+    endchoice
+
+    choice EVC_VALVE
+        prompt "Valve type"
+        default EVC_VALVE_OEM_PWM
+
+        config EVC_VALVE_OEM_PWM
+            bool "OEM Audi 3-pin PWM (4H0133246J)"
+            help
+                Valve supply from VALVEx_A (+12 V) and VALVEx_B (GND), with the H-bridge held on while
+                awake. Position command on the open-drain VALVEx_PWM output.
+        config EVC_VALVE_MOTOR
+            bool "2-wire reversing motor"
+            help
+                Motor on VALVEx_A / VALVEx_B, driven in either direction until it stalls at the end stop.
+    endchoice
+
+    menu "OEM 3-pin PWM valve"
+        depends on EVC_VALVE_OEM_PWM
+
+        config EVC_PWM_FREQ_HZ
+            int "PWM frequency (Hz)"
+            range 10 2000
+            default 100
+            help
+                Unverified: forum reports for similar flap actuators say 100 Hz. Try other values on the
+                bench with the console command 'freq'.
+
+        config EVC_PWM_DUTY_OPEN
+            int "Duty for open (%)"
+            range 0 100
+            default 10
+
+        config EVC_PWM_DUTY_CLOSED
+            int "Duty for closed (%)"
+            range 0 100
+            default 90
+
+        config EVC_PWM_DUTY_IS_LOW_TIME
+            bool "Duty is the time the line is pulled low"
+            default y
+            help
+                The output is open drain with a pull-up to 12 V. Yes: a duty of 10 % pulls the line low
+                for 10 % of each period (how an ECU low-side driver is usually specified). No: the line
+                is high for 10 % of each period.
+
+        config EVC_PWM_TRAVEL_MS
+            int "Time allowed for a full move (ms)"
+            range 200 10000
+            default 2000
+
+        config EVC_PWM_IDLE_MIN_MA
+            int "Current below this with no motion = no current (unplugged) (mA)"
+            range 0 500
+            default 5
+
+        config EVC_PWM_MOTION_MA
+            int "Current rise that counts as motion (mA)"
+            range 10 2000
+            default 150
+    endmenu
+
+    menu "2-wire motor valve"
+        depends on EVC_VALVE_MOTOR
+
+        config EVC_MOTOR_REVERSE
+            bool "Swap open and close direction"
+            default n
+
+        config EVC_MOTOR_STALL_MA
+            int "Stall current (mA)"
+            range 200 2700
+            default 2000
+            help
+                The DRV8876 limits the current to about 2.7 A on this board (VREF divider), so keep the
+                threshold below that.
+
+        config EVC_MOTOR_STALL_MS
+            int "Time above the stall current before stopping (ms)"
+            range 10 1000
+            default 60
+
+        config EVC_MOTOR_BLANK_MS
+            int "Start-up inrush time ignored (ms)"
+            range 0 2000
+            default 200
+
+        config EVC_MOTOR_MIN_MA
+            int "Current below this while driving = no current (unplugged) (mA)"
+            range 0 1000
+            default 50
+
+        config EVC_MOTOR_MIN_TRAVEL_MS
+            int "A stall sooner than this after a full-travel start = jammed (ms)"
+            range 0 10000
+            default 300
+
+        config EVC_MOTOR_MAX_TRAVEL_MS
+            int "Give up after this long without a stall (ms)"
+            range 500 30000
+            default 5000
+    endmenu
+
+    choice EVC_PARK
+        prompt "Park and fail-safe position"
+        default EVC_PARK_CLOSED
+        help
+            Position when the ignition is off, before sleeping, and in Auto mode when the CAN data
+            (drive select or RPM) is missing.
+
+        config EVC_PARK_CLOSED
+            bool "Closed"
+        config EVC_PARK_OPEN
+            bool "Open"
+    endchoice
+
+    config EVC_MIN_MOVE_INTERVAL_MS
+        int "Auto mode: minimum time between moves (ms)"
+        range 0 60000
+        default 2000
+
+    config EVC_CAN_TIMEOUT_MS
+        int "CAN signal counts as missing after (ms)"
+        range 100 10000
+        default 1000
+
+    config EVC_SLEEP_DELAY_S
+        int "Sleep after ignition off and CAN quiet for (s), 0 = never sleep"
+        range 0 3600
+        default 30
+
+    config EVC_PAIRING_WINDOW_S
+        int "Pairing window (s)"
+        range 10 600
+        default 60
+
+    config EVC_BLE_NAME
+        string "BLE name prefix (the last 4 hex digits of the MAC are added)"
+        default "EVC"
+
+endmenu
