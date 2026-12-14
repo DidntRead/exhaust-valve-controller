@@ -1,0 +1,15 @@
+# ESP32-S3-WROOM-1-N8: 8 MB flash, no PSRAM
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+
+# Console and all sniffer I/O on the native USB port (USB-C J3, USB-Serial-JTAG)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Keep boot and IDF log lines out of captures
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+
+# 1 ms tick for the 10-20 ms polling loops
+CONFIG_FREERTOS_HZ=1000
+
+# TWAI interrupt handler in IRAM for low receive latency
+CONFIG_TWAI_ISR_IN_IRAM=y
